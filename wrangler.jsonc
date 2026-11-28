@@ -8,5 +8,8 @@
     "directory": "./public",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash"
+  },
+  "build": {
+    "command": "python3 scripts/install_cms_snapshot.py"
   }
 }
