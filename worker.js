@@ -8,7 +8,7 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
 
-async function safeFetchJson(url, timeoutMs = 9000) {
+async function safeFetchJson(url, timeoutMs = 9000, diagnostic = null) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -21,9 +21,13 @@ async function safeFetchJson(url, timeoutMs = 9000) {
       signal: controller.signal
     });
 
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
+    if (diagnostic) diagnostic.httpStatus = res.status;
+    if (!res.ok) { if (diagnostic) diagnostic.outcome = 'http_error'; return null; }
+    const data = await res.json();
+    if (diagnostic) diagnostic.outcome = Array.isArray(data?.results) ? 'ok' : 'unexpected_response';
+    return diagnostic && !Array.isArray(data?.results) ? null : data;
+  } catch (error) {
+    if (diagnostic) diagnostic.outcome = controller.signal.aborted ? 'timeout' : 'fetch_or_parse_error';
     return null;
   } finally {
     clearTimeout(timer);
@@ -253,11 +257,12 @@ async function handleProviders(request) {
   const zipUrl =
     "https://api.zippopotam.us/us/" + encodeURIComponent(zip);
 
+  const cmsDiagnostics = { hospitals: {}, nursingHomes: {}, medicalEquipment: {} };
   const [zipData, hospitalData, nursingData, dmeData, npiData] = await Promise.all([
     safeFetchJson(zipUrl),
-    safeFetchJson(cmsUrl("xubh-q36u", zip)),
-    safeFetchJson(cmsUrl("4pq5-n9py", zip)),
-    safeFetchJson(cmsDmeUrl(zip)),
+    safeFetchJson(cmsUrl("xubh-q36u", zip), 9000, cmsDiagnostics.hospitals),
+    safeFetchJson(cmsUrl("4pq5-n9py", zip), 9000, cmsDiagnostics.nursingHomes),
+    safeFetchJson(cmsDmeUrl(zip), 9000, cmsDiagnostics.medicalEquipment),
     safeFetchJson(npiUrl(zip))
   ]);
 
@@ -323,6 +328,7 @@ async function handleProviders(request) {
       cmsMedicalEquipment: Boolean(dmeData),
       nppes: Boolean(npiData)
     },
+    ...(requestUrl.searchParams.get('diagnostic') === '1' ? { cmsDiagnostics } : {}),
     notices: [
       "Results are exact-ZIP matches, not a radius search.",
       "CMS/NPPES listings do not guarantee current hours, availability, licensure, credentials, insurance participation, or eligibility.",
