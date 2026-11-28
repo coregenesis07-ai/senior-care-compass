@@ -246,7 +246,26 @@ function splitNpi(records, zip) {
   };
 }
 
-async function handleProviders(request) {
+async function readCmsSnapshot(request, env, zip) {
+  try {
+    const base = new URL(request.url);
+    const read = async (name) => {
+      const url = new URL('/assets/cms/' + name + '.json', base);
+      const response = await env.ASSETS.fetch(new Request(url));
+      if (!response.ok) throw new Error('Snapshot unavailable');
+      return response.json();
+    };
+    const manifest = await read('manifest');
+    if (!Array.isArray(manifest.prefixes)) return null;
+    const prefix = zip.slice(0, 3);
+    const shard = manifest.prefixes.includes(prefix) ? await read(prefix) : {};
+    const row = shard[zip] || { hospitals: [], nursingHomes: [], medicalEquipment: [] };
+    if (!['hospitals','nursingHomes','medicalEquipment'].every(k => Array.isArray(row[k]))) return null;
+    return { ...row, dates: { nursingProcessingDates: manifest.nursing_processing_dates || [], hospitalPublicationDate: manifest.hospital_publication_date || null, supplierPublicationDate: manifest.supplier_publication_date || null } };
+  } catch { return null; }
+}
+
+async function handleProviders(request, env) {
   const requestUrl = new URL(request.url);
   const zip = (requestUrl.searchParams.get("zip") || "").trim();
 
@@ -258,11 +277,12 @@ async function handleProviders(request) {
     "https://api.zippopotam.us/us/" + encodeURIComponent(zip);
 
   const cmsDiagnostics = { hospitals: {}, nursingHomes: {}, medicalEquipment: {} };
+  const snapshot = await readCmsSnapshot(request, env, zip);
   const [zipData, hospitalData, nursingData, dmeData, npiData] = await Promise.all([
     safeFetchJson(zipUrl),
-    safeFetchJson(cmsUrl("xubh-q36u", zip), 9000, cmsDiagnostics.hospitals),
-    safeFetchJson(cmsUrl("4pq5-n9py", zip), 9000, cmsDiagnostics.nursingHomes),
-    safeFetchJson(cmsDmeUrl(zip), 9000, cmsDiagnostics.medicalEquipment),
+    snapshot ? Promise.resolve(null) : safeFetchJson(cmsUrl("xubh-q36u", zip), 9000, cmsDiagnostics.hospitals),
+    snapshot ? Promise.resolve(null) : safeFetchJson(cmsUrl("4pq5-n9py", zip), 9000, cmsDiagnostics.nursingHomes),
+    snapshot ? Promise.resolve(null) : safeFetchJson(cmsDmeUrl(zip), 9000, cmsDiagnostics.medicalEquipment),
     safeFetchJson(npiUrl(zip))
   ]);
 
@@ -277,19 +297,19 @@ async function handleProviders(request) {
       : ""
   };
 
-  const hospitals = Array.isArray(hospitalData?.results)
+  const hospitals = snapshot ? snapshot.hospitals.slice(0,12) : Array.isArray(hospitalData?.results)
     ? hospitalData.results
         .map(normalizeHospital)
         .filter((x) => x.name)
     : [];
 
-  const nursingHomes = Array.isArray(nursingData?.results)
+  const nursingHomes = snapshot ? snapshot.nursingHomes.slice(0,12) : Array.isArray(nursingData?.results)
     ? nursingData.results
         .map(normalizeNursing)
         .filter((x) => x.name)
     : [];
 
-  const medicalEquipment = Array.isArray(dmeData?.results)
+  const medicalEquipment = snapshot ? dedupe(snapshot.medicalEquipment).slice(0,10) : Array.isArray(dmeData?.results)
     ? dedupe(
         dmeData.results
           .map(normalizeDme)
@@ -303,7 +323,7 @@ async function handleProviders(request) {
 
   const { clinics, pharmacies, vision } = splitNpi(npiRecords, zip);
 
-  if (!zipData && !hospitalData && !nursingData && !dmeData && !npiData) {
+  if (!snapshot && !zipData && !hospitalData && !nursingData && !dmeData && !npiData) {
     return json(
       {
         error:
@@ -323,12 +343,13 @@ async function handleProviders(request) {
     medicalEquipment,
     sourcesAvailable: {
       zip: Boolean(zipData),
-      cmsHospitals: Boolean(hospitalData),
-      cmsNursingHomes: Boolean(nursingData),
-      cmsMedicalEquipment: Boolean(dmeData),
+      cmsHospitals: Boolean(snapshot || hospitalData),
+      cmsNursingHomes: Boolean(snapshot || nursingData),
+      cmsMedicalEquipment: Boolean(snapshot || dmeData),
       nppes: Boolean(npiData)
     },
     ...(requestUrl.searchParams.get('diagnostic') === '1' ? { cmsDiagnostics } : {}),
+    cmsSnapshot: snapshot ? { dates: snapshot.dates } : null,
     notices: [
       "Results are exact-ZIP matches, not a radius search.",
       "CMS/NPPES listings do not guarantee current hours, availability, licensure, credentials, insurance participation, or eligibility.",
@@ -344,7 +365,7 @@ export default {
 
     if (url.pathname === "/api/providers") {
       if (request.method === "GET") {
-        return handleProviders(request);
+        return handleProviders(request, env);
       }
 
       if (request.method === "OPTIONS") {
