@@ -411,12 +411,12 @@
         L.resultsFor + ' ' + (place || zip) + ' ' + zip + '. ' + L.exactZip;
       locationSummary.hidden = false;
 
-      renderGroup('hospitalResults', data.hospitals, 'hospital', L.noHospital);
-      renderGroup('nursingResults', data.nursingHomes, 'nursing', L.noNursing);
-      renderGroup('clinicResults', data.clinics, 'clinic', L.noClinic);
-      renderGroup('visionResults', data.vision, 'vision', L.noVision);
-      renderGroup('pharmacyResults', data.pharmacies, 'pharmacy', L.noPharmacy);
-      renderGroup('dmeResults', data.medicalEquipment, 'dme', L.noDme);
+      renderGroup('hospitalResults', data.hospitals, 'hospital', data.sourcesAvailable?.cmsHospitals === true ? L.noHospital : L.liveHospitalFail);
+      renderGroup('nursingResults', data.nursingHomes, 'nursing', data.sourcesAvailable?.cmsNursingHomes === true ? L.noNursing : L.liveNursingFail);
+      renderGroup('clinicResults', data.clinics, 'clinic', data.sourcesAvailable?.nppes === true ? L.noClinic : L.liveClinicFail);
+      renderGroup('visionResults', data.vision, 'vision', data.sourcesAvailable?.nppes === true ? L.noVision : L.liveVisionFail);
+      renderGroup('pharmacyResults', data.pharmacies, 'pharmacy', data.sourcesAvailable?.nppes === true ? L.noPharmacy : L.livePharmacyFail);
+      renderGroup('dmeResults', data.medicalEquipment, 'dme', data.sourcesAvailable?.cmsMedicalEquipment === true ? L.noDme : L.liveDmeFail);
 
       providerResults.hidden = false;
       setStatus(L.lookupComplete, 'success');
