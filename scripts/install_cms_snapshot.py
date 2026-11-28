@@ -18,8 +18,8 @@ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             if not re.fullmatch(prefix+r"[0-9]{2}",code):
                 raise SystemExit("Invalid ZIP")
             for category in counts:
-                if not isinstance(row[category],list): raise SystemExit("Invalid provider list")
-                counts[category] += len(row[category])
+                if not isinstance(row.get(category, []),list): raise SystemExit("Invalid provider list")
+                counts[category] += len(row.get(category, []))
     if counts != manifest["counts"] or sum(counts.values()) != 76888:
         raise SystemExit("CMS record count mismatch")
     for name in names:
