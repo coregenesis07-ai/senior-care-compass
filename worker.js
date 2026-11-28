@@ -259,7 +259,7 @@ async function readCmsSnapshot(request, env, zip) {
     if (!Array.isArray(manifest.prefixes)) return null;
     const prefix = zip.slice(0, 3);
     const shard = manifest.prefixes.includes(prefix) ? await read(prefix) : {};
-    const row = shard[zip] || { hospitals: [], nursingHomes: [], medicalEquipment: [] };
+    const row = { hospitals: [], nursingHomes: [], medicalEquipment: [], ...(shard[zip] || {}) };
     if (!['hospitals','nursingHomes','medicalEquipment'].every(k => Array.isArray(row[k]))) return null;
     return { ...row, dates: { nursingProcessingDates: manifest.nursing_processing_dates || [], hospitalPublicationDate: manifest.hospital_publication_date || null, supplierPublicationDate: manifest.supplier_publication_date || null } };
   } catch { return null; }
